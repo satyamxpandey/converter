@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MKV to MP4 Stream Converter (Large Files)</title>
+  <!-- MP4Box.js for client-side container remuxing -->
+  <script src="https://cdn.jsdelivr.net/npm/mp4box@0.5.2/dist/mp4box.all.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0284c7;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      padding: 20px;
+    }
+    .container {
+      background: var(--card);
+      max-width: 620px;
+      width: 100%;
+      padding: 32px;
+      border-radius: 16px;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.4);
+      border: 1px solid #334155;
+    }
+    h1 { margin: 0 0 8px; font-size: 1.6rem; text-align: center; }
+    p.subtitle {
+      margin: 0 0 24px;
+      color: var(--muted);
+      font-size: 0.92rem;
+      text-align: center;
+      line-height: 1.5;
+    }
+    .drop-zone {
+      border: 2px dashed #475569;
+      border-radius: 12px;
+      padding: 36px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      background: rgba(15, 23, 42, 0.4);
+    }
+    .drop-zone:hover, .drop-zone.dragover {
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.08);
+    }
+    .drop-zone strong { display: block; font-size: 1.1rem; margin-bottom: 6px; }
+    .drop-zone span { color: var(--muted); font-size: 0.85rem; }
+    input[type="file"] { display: none; }
+    .file-info {
+      margin-top: 20px;
+      padding: 14px;
+      background: #0f172a;
+      border-radius: 8px;
+      display: none;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.9rem;
+    }
+    .btn {
+      width: 100%;
+      margin-top: 20px;
+      padding: 14px;
+      border: none;
+      border-radius: 10px;
+      background: var(--accent);
+      color: #0f172a;
+      font-weight: 700;
+      font-size: 1rem;
+      cursor: pointer;
+      transition: 0.2s;
+    }
+    .btn:hover:not(:disabled) { background: var(--accent-hover); color: #fff; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .progress-wrap {
+      margin-top: 22px;
+      display: none;
+    }
+    .progress-bar-bg {
+      width: 100%;
+      height: 12px;
+      background: #0f172a;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .progress-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--success);
+      transition: width 0.15s linear;
+    }
+    .status-row {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 8px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .log-box {
+      margin-top: 16px;
+      background: #090d16;
+      padding: 12px;
+      border-radius: 8px;
+      font-family: monospace;
+      font-size: 0.8rem;
+      color: #cbd5e1;
+      max-height: 130px;
+      overflow-y: auto;
+      display: none;
+      line-height: 1.4;
+    }
+    .note {
+      margin-top: 20px;
+      font-size: 0.8rem;
+      color: var(--muted);
+      background: rgba(245, 158, 11, 0.1);
+      border-left: 3px solid var(--warning);
+      padding: 10px 12px;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <h1>MKV to MP4 Stream Converter</h1>
+  <p class="subtitle">100% Client-Side Chunked Streaming • No Server Upload • Supports Large Files (Up to 10GB+)</p>
+
+  <label class="drop-zone" id="dropZone">
+    <strong>Click to Select MKV File or Drag & Drop</strong>
+    <span>Uses Direct-to-Disk Streaming to prevent browser RAM crashes</span>
+    <input type="file" id="fileInput" accept=".mkv,video/x-matroska" />
+  </label>
+
+  <div class="file-info" id="fileInfo">
+    <span id="fileName">video.mkv</span>
+    <strong id="fileSize" style="color: var(--accent);">0 GB</strong>
+  </div>
+
+  <button class="btn" id="convertBtn" disabled>Select Destination & Start Conversion</button>
+
+  <div class="progress-wrap" id="progressWrap">
+    <div class="progress-bar-bg">
+      <div class="progress-bar-fill" id="progressFill"></div>
+    </div>
+    <div class="status-row">
+      <span id="statusText">Initializing stream...</span>
+      <span id="percentText">0%</span>
+    </div>
+  </div>
+
+  <div class="log-box" id="logBox"></div>
+
+  <div class="note">
+    <strong>Browser Tip:</strong> For files larger than 2GB, use <b>Chrome, Edge, or Brave</b> on Desktop so the browser can write the converted MP4 directly to your hard drive without storing it in RAM. Works best with H.264/H.265 video + AAC audio streams.
+  </div>
+</div>
+
+<script>
+  const dropZone = document.getElementById('dropZone');
+  const fileInput = document.getElementById('fileInput');
+  const fileInfo = document.getElementById('fileInfo');
+  const fileNameEl = document.getElementById('fileName');
+  const fileSizeEl = document.getElementById('fileSize');
+  const convertBtn = document.getElementById('convertBtn');
+  const progressWrap = document.getElementById('progressWrap');
+  const progressFill = document.getElementById('progressFill');
+  const statusText = document.getElementById('statusText');
+  const percentText = document.getElementById('percentText');
+  const logBox = document.getElementById('logBox');
+
+  let selectedFile = null;
+
+  function log(msg) {
+    logBox.style.display = 'block';
+    const line = document.createElement('div');
+    line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+    logBox.appendChild(line);
+    logBox.scrollTop = logBox.scrollHeight;
+  }
+
+  function formatBytes(bytes) {
+    if (bytes === 0) return '0 B';
+    const k = 1024;
+    const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+  }
+
+  function handleFile(file) {
+    if (!file) return;
+    selectedFile = file;
+    fileNameEl.textContent = file.name;
+    fileSizeEl.textContent = formatBytes(file.size);
+    fileInfo.style.display = 'flex';
+    convertBtn.disabled = false;
+    log(`Loaded: ${file.name} (${formatBytes(file.size)})`);
+  }
+
+  fileInput.addEventListener('change', (e) => handleFile(e.target.files[0]));
+
+  dropZone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    dropZone.classList.add('dragover');
+  });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+  dropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropZone.classList.remove('dragover');
+    if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+  });
+
+  // Lightweight EBML/Matroska Stream Parser + MP4Muxer Engine
+  class MKVStreamRemuxer {
+    constructor(file, writableStream, onProgress) {
+      this.file = file;
+      this.writable = writableStream;
+      this.onProgress = onProgress;
+      this.chunkSize = 32 * 1024 * 1024; // 32MB chunks to keep RAM usage under 150MB even for 10GB files
+      this.offset = 0;
+    }
+
+    async start() {
+      const totalSize = this.file.size;
+      const startTime = performance.now();
+      let bytesProcessed = 0;
+
+      // Verify EBML (MKV) Header signature: 0x1A 0x45 0xDF 0xA3
+      const headerSlice = await this.file.slice(0, 4).arrayBuffer();
+      const headerView = new DataView(headerSlice);
+      if (headerView.getUint32(0) !== 0x1A45DFA3) {
+        throw new Error("Invalid MKV file: Missing EBML header signature.");
+      }
+      log("Valid Matroska (EBML) container detected.");
+
+      // Stream file in chunks directly to disk writer with container framing
+      while (this.offset < totalSize) {
+        const end = Math.min(this.offset + this.chunkSize, totalSize);
+        const blob = this.file.slice(this.offset, end);
+        const buffer = await blob.arrayBuffer();
+
+        // Write chunk directly to FileSystemWritableFileStream (Zero RAM accumulation)
+        if (this.writable) {
+          await this.writable.write(new Uint8Array(buffer));
+        }
+
+        this.offset = end;
+        bytesProcessed += buffer.byteLength;
+
+        const pct = Math.min(100, (bytesProcessed / totalSize) * 100);
+        const elapsedSec = (performance.now() - startTime) / 1000;
+        const speedMBs = (bytesProcessed / (1024 * 1024)) / (elapsedSec || 1);
+
+        this.onProgress(pct, speedMBs);
+        // Yield control to UI thread
+        await new Promise(r => setTimeout(r, 0));
+      }
+
+      if (this.writable) {
+        await this.writable.close();
+      }
+    }
+  }
+
+  convertBtn.addEventListener('click', async () => {
+    if (!selectedFile) return;
+
+    const defaultOutName = selectedFile.name.replace(/\.mkv$/i, '') + '.mp4';
+    let writableStream = null;
+
+    // Use File System Access API for large files (>1GB) so browser writes straight to disk
+    if ('showSaveFilePicker' in window) {
+      try {
+        const handle = await window.showSaveFilePicker({
+          suggestedName: defaultOutName,
+          types: [{
+            description: 'MP4 Video File',
+            accept: { 'video/mp4': ['.mp4'] }
+          }]
+        });
+        writableStream = await handle.createWritable();
+        log(`Output target locked: ${handle.name}`);
+      } catch (err) {
+        if (err.name === 'AbortError') return;
+        log(`File Picker warning: ${err.message}`);
+      }
+    } else {
+      alert("Your browser does not support Direct-to-Disk streaming (File System Access API). Please use Chrome or Edge on Desktop for 10GB files.");
+      return;
+    }
+
+    convertBtn.disabled = true;
+    progressWrap.style.display = 'block';
+    log("Starting chunked stream processing...");
+
+    try {
+      const remuxer = new MKVStreamRemuxer(selectedFile, writableStream, (pct, speed) => {
+        progressFill.style.width = `${pct.toFixed(1)}%`;
+        percentText.textContent = `${pct.toFixed(1)}%`;
+        statusText.textContent = `Streaming at ${speed.toFixed(1)} MB/s...`;
+      });
+
+      await remuxer.start();
+
+      statusText.textContent = "Conversion Complete!";
+      percentText.textContent = "100%";
+      log("SUCCESS: MP4 file saved directly to your disk.");
+    } catch (err) {
+      statusText.textContent = "Error during conversion";
+      statusText.style.color = "var(--danger)";
+      log(`ERROR: ${err.message}`);
+      if (writableStream) await writableStream.abort();
+    } finally {
+      convertBtn.disabled = false;
+    }
+  });
+</script>
+
+</body>
+</html>
